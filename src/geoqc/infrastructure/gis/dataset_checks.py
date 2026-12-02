@@ -23,6 +23,7 @@ from geoqc.domain.models import (
     TopologyRuleType,
 )
 from geoqc.domain.rules import Severity
+from geoqc.infrastructure.gis.attribute_rules import stamp_attribute_issue
 from geoqc.infrastructure.gis.crs_rules import (
     MISSING_CRS_MESSAGE as MISSING_CRS_MESSAGE,
 )
@@ -298,20 +299,23 @@ def _attribute_issue(
     geometry: BaseGeometry,
     message: str,
 ) -> DatasetIssue:
-    return DatasetIssue(
-        code=f"ATTR-{rule.rule_type.value.upper()}",
-        issue_type=rule.rule_type.value,
-        title=rule.rule_type.value.replace("_", " ").title(),
-        message=message,
-        severity=rule.severity,
-        category="attribute",
-        recommendation=f"Correct column {rule.column!r} to satisfy the profile.",
-        repair_risk=RepairRisk.NOT_REPAIRABLE,
-        geometry_kind=_kind(geometry),
-        geometry_wkt=_wkt(geometry),
-        layer=layer,
-        feature_index=position,
-        metadata={"column": rule.column},
+    return stamp_attribute_issue(
+        DatasetIssue(
+            code=f"ATTR-{rule.rule_type.value.upper()}",
+            issue_type=rule.rule_type.value,
+            title=rule.rule_type.value.replace("_", " ").title(),
+            message=message,
+            severity=rule.severity,
+            category="attribute",
+            recommendation=f"Correct column {rule.column!r} to satisfy the profile.",
+            repair_risk=RepairRisk.NOT_REPAIRABLE,
+            geometry_kind=_kind(geometry),
+            geometry_wkt=_wkt(geometry),
+            layer=layer,
+            feature_index=position,
+            metadata={"column": rule.column},
+        ),
+        rule.rule_type,
     )
 
 
