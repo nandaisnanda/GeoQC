@@ -20,6 +20,27 @@ in the browser.
 | Overlap              | Coverage        | *Erase* — earlier features keep disputed area                  |
 | Gap (enclosed)       | Coverage        | Fill holes below an area threshold into the widest neighbour   |
 
+## Risk classification and approval gates
+
+Every repair operation declares a `RepairRisk` tier (see [ADR 0008](adr/0008-repair-safety-and-audit.md)):
+
+| Operation | `RepairRisk` | Approval required |
+|---|---|---|
+| Duplicate-vertex removal (`duplicate_vertex_removal`) | `SAFE` | Automatic (no flag required) |
+| Endpoint snapping (`endpoint_snapping`) | `REVIEW_REQUIRED` | `--approve-all-review` or `--approve <operation_id>` |
+| Ring repair (`ring_repair`) | `REVIEW_REQUIRED` | `--approve-all-review` or `--approve <operation_id>` |
+| Self-intersection repair (`self_intersection_repair`) | `REVIEW_REQUIRED` | `--approve-all-review` or `--approve <operation_id>` |
+| Line splitting / noding (`line_splitting`) | `REVIEW_REQUIRED` | `--approve-all-review` or `--approve <operation_id>` |
+| Gap filling (`gap_filling`) | `HIGH_RISK` | Explicit per-operation `--approve <operation_id>` only |
+| Overlap removal (`overlap_removal`) | `HIGH_RISK` | Explicit per-operation `--approve <operation_id>` only |
+| Sliver removal (`sliver_removal`) | `HIGH_RISK` | Explicit per-operation `--approve <operation_id>` only |
+| CRS reassignment (`crs_reassignment`) | `HIGH_RISK` | Explicit per-operation `--approve <operation_id>` only |
+| Feature deletion (`feature_deletion`) | `HIGH_RISK` | Explicit per-operation `--approve <operation_id>` only |
+
+- **Non-destructive output**: source files are never overwritten; output must be a new path (`output != source`) written atomically.
+- **Post-repair verification**: after writing repaired output, GeoQC re-runs the same rules on the output and records before/after counts per rule, any newly introduced findings, and unchanged features (by geometry hash). A run is reported `succeeded` only if verification passes.
+- **Deterministic audit manifest**: a `<output>_manifest.json` (`schema_version = "1.0"`) is written beside the output containing the input SHA-256 + feature count, `geoqc` version, rule IDs + versions, parameters, operations with risk and approval status, and verification results, with no timestamps in the hashed payload.
+
 Single-geometry defects are fixed independently per feature. **Overlap** and
 **gap** are cross-feature problems: they are only meaningful for a set of
 geometries treated as one coverage, so they are handled by the coverage API.

@@ -21,7 +21,9 @@ class RepairRisk(StrEnum):
 
     SAFE = "safe"
     REVIEW = "review"
+    REVIEW_REQUIRED = "review_required"
     DANGEROUS = "dangerous"
+    HIGH_RISK = "high_risk"
     NOT_REPAIRABLE = "not_repairable"
 
 
