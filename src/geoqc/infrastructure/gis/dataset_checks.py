@@ -23,11 +23,13 @@ from geoqc.domain.models import (
     TopologyRuleType,
 )
 from geoqc.domain.rules import Severity
-from geoqc.infrastructure.gis.crs_analysis import _guess_missing_crs
+from geoqc.infrastructure.gis.crs_rules import (
+    MISSING_CRS_MESSAGE as MISSING_CRS_MESSAGE,
+)
+from geoqc.infrastructure.gis.crs_rules import run_crs_rules
 from geoqc.infrastructure.gis.dataset_values import _kind, _wkt
 from geoqc.infrastructure.gis.geometry_rules import run_unexpected_geometry_type_rule
 
-MISSING_CRS_MESSAGE = "Dataset CRS is missing."
 _METRIC_PRESETS = frozenset(
     {QualityPreset.PARCEL, QualityPreset.ADMIN_BOUNDARY, QualityPreset.ROAD}
 )
@@ -314,49 +316,4 @@ def _attribute_issue(
 
 
 def _crs_issues(frame: gpd.GeoDataFrame, layer: str, profile: QualityProfile) -> list[DatasetIssue]:
-    geometry = next((item for item in frame.geometry if not item.is_empty), Point())
-    if frame.crs is None:
-        hint, _ = _guess_missing_crs(tuple(frame.geometry))
-        severity = Severity.ERROR if profile.require_crs else Severity.WARNING
-        return [
-            _metadata_issue(
-                layer, geometry, "missing_crs", MISSING_CRS_MESSAGE + hint, severity=severity
-            )
-        ]
-    parsed = CRS.from_user_input(frame.crs)
-    issues = []
-    if profile.require_projected_crs and parsed.is_geographic:
-        issues.append(
-            _metadata_issue(layer, geometry, "geographic_crs", "Projected CRS is required.")
-        )
-    if profile.allowed_crs:
-        allowed = {CRS.from_user_input(value) for value in profile.allowed_crs}
-        if parsed not in allowed:
-            issues.append(
-                _metadata_issue(layer, geometry, "disallowed_crs", "CRS is not allowlisted.")
-            )
-    return issues
-
-
-def _metadata_issue(
-    layer: str,
-    geometry: BaseGeometry,
-    issue_type: str,
-    message: str,
-    severity: Severity = Severity.ERROR,
-) -> DatasetIssue:
-    return DatasetIssue(
-        code=f"META-{issue_type.upper()}",
-        issue_type=issue_type,
-        title=issue_type.replace("_", " ").title(),
-        message=message,
-        severity=severity,
-        category="metadata",
-        recommendation=(
-            "Define a valid projected CRS, or transform to a CRS allowed by the quality profile."
-        ),
-        repair_risk=RepairRisk.NOT_REPAIRABLE,
-        geometry_kind=_kind(geometry),
-        geometry_wkt=_wkt(geometry),
-        layer=layer,
-    )
+    return run_crs_rules(frame, layer, profile)
