@@ -206,6 +206,8 @@ def test_builtin_profile_name_and_result_numeric_boundaries(tmp_path: Path) -> N
 
 
 def test_result_exports_are_atomic_deterministic_and_non_overwriting(tmp_path: Path) -> None:
+    pytest.importorskip("jinja2")
+    pytest.importorskip("folium")
     source = tmp_path / "invalid.gpkg"
     _write_points(source, crs=None)
     result = geoqc.audit_dataset(source)
@@ -245,6 +247,8 @@ def test_in_memory_result_explains_export_boundary() -> None:
 
 
 def test_audit_cli_exports_and_uses_quality_exit_codes(tmp_path: Path) -> None:
+    pytest.importorskip("jinja2")
+    pytest.importorskip("folium")
     source = tmp_path / "points.gpkg"
     _write_points(source)
     profile = tmp_path / "profile.yaml"

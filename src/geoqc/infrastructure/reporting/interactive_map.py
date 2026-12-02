@@ -1,13 +1,21 @@
 """Folium adapter for interactive quality-issue maps."""
 
+from __future__ import annotations
+
 from html import escape
 from json import dumps
-from typing import cast
-
-import folium
-from branca.element import Element, Figure
+from typing import TYPE_CHECKING, cast
 
 from geoqc.domain.models import QualityReport, QualityReportIssue
+
+if TYPE_CHECKING:
+    import folium
+    from branca.element import Figure
+
+_REPORT_EXTRA_ERROR = (
+    'Interactive maps require the optional "report" extra. '
+    'Install it with: pip install "geoqc[report]"'
+)
 
 _SEVERITY_COLORS = {
     "info": "#2563eb",
@@ -30,6 +38,10 @@ class InteractiveMapRenderer:
         if not located_issues:
             return None
 
+        try:
+            import folium
+        except ModuleNotFoundError as exc:
+            raise ModuleNotFoundError(_REPORT_EXTRA_ERROR, name=exc.name) from exc
         coordinates = [
             [issue.map_location.latitude, issue.map_location.longitude]
             for _, issue in located_issues
@@ -111,9 +123,11 @@ class InteractiveMapRenderer:
         quality_map: folium.Map,
         marker_registry: dict[str, dict[str, object]],
     ) -> None:
+        from branca.element import Element
+
         map_name = quality_map.get_name()
         registry_json = dumps(marker_registry)
-        root = cast(Figure, quality_map.get_root())
+        root = cast("Figure", quality_map.get_root())
         root.script.add_child(
             Element(
                 f"""
