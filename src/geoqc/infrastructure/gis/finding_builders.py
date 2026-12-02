@@ -22,12 +22,25 @@ from geoqc.domain.models import (
 )
 from geoqc.domain.models.spatial_intelligence import RoadIssueType, RoadNetworkConfig
 from geoqc.domain.rules import Severity
+from geoqc.infrastructure.gis.geometry_rules import (
+    GEOMETRY_RULE_REGISTRY,
+    rule_id_for_geometry_issue,
+)
+from geoqc.infrastructure.gis.network_rules import (
+    rule_id_for_road_issue,
+    stamp_network_issue,
+)
+from geoqc.infrastructure.gis.rule_execution import stamp_issue
 from geoqc.infrastructure.gis.shapely_geometry_validator import ShapelyGeometryValidator
 from geoqc.infrastructure.gis.shapely_spatial_intelligence import ShapelyRoadNetworkAnalyzer
 from geoqc.infrastructure.gis.spatial_helpers import (
     _has_finite_coordinates,
     _is_valid,
     _safe_buffer,
+)
+from geoqc.infrastructure.gis.topology_registered_rules import (
+    rule_id_for_topology_type,
+    stamp_topology_issue,
 )
 
 _ROAD_GEOMETRY_TYPES = frozenset({"LineString", "MultiLineString"})
@@ -89,18 +102,22 @@ def _geometry_issues(items: Sequence[BaseGeometry], layer: str) -> list[DatasetI
         for issue in detected:
             title, recommendation, severity, risk = _GEOMETRY_DETAILS[issue.issue_type]
             findings.append(
-                _issue(
-                    code=f"GEO-{issue.issue_type.value.upper()}",
-                    issue_type=issue.issue_type.value,
-                    title=title,
-                    message=issue.message,
-                    severity=severity,
-                    category="geometry",
-                    recommendation=recommendation,
-                    risk=risk,
-                    geometry=geometry,
-                    layer=layer,
-                    feature_index=index,
+                stamp_issue(
+                    _issue(
+                        code=f"GEO-{issue.issue_type.value.upper()}",
+                        issue_type=issue.issue_type.value,
+                        title=title,
+                        message=issue.message,
+                        severity=severity,
+                        category="geometry",
+                        recommendation=recommendation,
+                        risk=risk,
+                        geometry=geometry,
+                        layer=layer,
+                        feature_index=index,
+                    ),
+                    GEOMETRY_RULE_REGISTRY,
+                    rule_id_for_geometry_issue(issue.issue_type),
                 )
             )
     return findings
@@ -178,22 +195,25 @@ def _overlap_issues(
                 continue
             units = units or _area_units(items, crs)
             findings.append(
-                _issue(
-                    code="TOP-NO-OVERLAP",
-                    issue_type="overlap",
-                    title="Overlapping features",
-                    message=(f"Features {left} and {right} overlap by {units.text(overlap)}."),
-                    severity=severity,
-                    category="topology",
-                    recommendation=(
-                        "Review ownership, then trim one boundary or merge the features."
+                stamp_topology_issue(
+                    _issue(
+                        code="TOP-NO-OVERLAP",
+                        issue_type="overlap",
+                        title="Overlapping features",
+                        message=(f"Features {left} and {right} overlap by {units.text(overlap)}."),
+                        severity=severity,
+                        category="topology",
+                        recommendation=(
+                            "Review ownership, then trim one boundary or merge the features."
+                        ),
+                        risk=RepairRisk.DANGEROUS,
+                        geometry=overlap,
+                        layer=layer,
+                        feature_index=left,
+                        related_feature_index=right,
+                        metadata={"overlap_area": float(overlap.area)},
                     ),
-                    risk=RepairRisk.DANGEROUS,
-                    geometry=overlap,
-                    layer=layer,
-                    feature_index=left,
-                    related_feature_index=right,
-                    metadata={"overlap_area": float(overlap.area)},
+                    "core.topology.no-overlap",
                 )
             )
     return findings
@@ -224,18 +244,21 @@ def _gap_issues(
             continue
         assert units is not None
         findings.append(
-            _issue(
-                code="TOP-NO-GAP",
-                issue_type="gap",
-                title="Enclosed coverage gap",
-                message=f"Coverage contains an enclosed gap of {units.text(hole)}.",
-                severity=severity,
-                category="topology",
-                recommendation="Review the surrounding boundaries before assigning the gap.",
-                risk=RepairRisk.DANGEROUS,
-                geometry=hole,
-                layer=layer,
-                metadata={"gap_area": float(hole.area)},
+            stamp_topology_issue(
+                _issue(
+                    code="TOP-NO-GAP",
+                    issue_type="gap",
+                    title="Enclosed coverage gap",
+                    message=f"Coverage contains an enclosed gap of {units.text(hole)}.",
+                    severity=severity,
+                    category="topology",
+                    recommendation="Review the surrounding boundaries before assigning the gap.",
+                    risk=RepairRisk.DANGEROUS,
+                    geometry=hole,
+                    layer=layer,
+                    metadata={"gap_area": float(hole.area)},
+                ),
+                "core.topology.no-gap",
             )
         )
     return findings
@@ -271,21 +294,24 @@ def _duplicate_issues(
                     duplicate = geometry.equals_exact(items[right], 0.0)
             if duplicate:
                 findings.append(
-                    _issue(
-                        code="TOP-NO-DUPLICATE",
-                        issue_type="duplicate_feature",
-                        title="Duplicate feature",
-                        message=f"Features {left} and {right} have duplicate geometry.",
-                        severity=severity,
-                        category="topology",
-                        recommendation=(
-                            "Confirm attributes, then remove or consolidate one feature."
+                    stamp_topology_issue(
+                        _issue(
+                            code="TOP-NO-DUPLICATE",
+                            issue_type="duplicate_feature",
+                            title="Duplicate feature",
+                            message=f"Features {left} and {right} have duplicate geometry.",
+                            severity=severity,
+                            category="topology",
+                            recommendation=(
+                                "Confirm attributes, then remove or consolidate one feature."
+                            ),
+                            risk=RepairRisk.REVIEW,
+                            geometry=geometry,
+                            layer=layer,
+                            feature_index=left,
+                            related_feature_index=right,
                         ),
-                        risk=RepairRisk.REVIEW,
-                        geometry=geometry,
-                        layer=layer,
-                        feature_index=left,
-                        related_feature_index=right,
+                        "core.topology.no-duplicate",
                     )
                 )
     return findings
@@ -310,22 +336,27 @@ def _minimum_area_issues(
     # The threshold is compared in CRS units even when the message reports metres.
     threshold_unit = "square degrees" if units.project is not None else units.unit
     return [
-        _issue(
-            code="TOP-MINIMUM-AREA",
-            issue_type="below_minimum_area",
-            title="Feature below minimum area",
-            message=(
-                f"Feature {index} area {units.text(geometry)} is below "
-                f"{minimum:.6g} {threshold_unit}."
+        stamp_topology_issue(
+            _issue(
+                code="TOP-MINIMUM-AREA",
+                issue_type="below_minimum_area",
+                title="Feature below minimum area",
+                message=(
+                    f"Feature {index} area {units.text(geometry)} is below "
+                    f"{minimum:.6g} {threshold_unit}."
+                ),
+                severity=severity,
+                category="topology",
+                recommendation=(
+                    "Review whether the feature is a sliver, island, or valid small object."
+                ),
+                risk=RepairRisk.REVIEW,
+                geometry=geometry,
+                layer=layer,
+                feature_index=index,
+                metadata={"area": float(geometry.area), "minimum_area": minimum},
             ),
-            severity=severity,
-            category="topology",
-            recommendation="Review whether the feature is a sliver, island, or valid small object.",
-            risk=RepairRisk.REVIEW,
-            geometry=geometry,
-            layer=layer,
-            feature_index=index,
-            metadata={"area": float(geometry.area), "minimum_area": minimum},
+            "core.topology.minimum-area",
         )
         for index, geometry in flagged
     ]
@@ -353,22 +384,27 @@ def _sliver_issues(
         if area >= minimum_area and not thin:
             continue
         findings.append(
-            _issue(
-                code="TOP-SLIVER",
-                issue_type="sliver_polygon",
-                title="Sliver polygon",
-                message=(
-                    f"Feature {index} is a sliver: area {area:.6g} m², "
-                    f"perimeter {perimeter:.6g} m{units.note}."
+            stamp_topology_issue(
+                _issue(
+                    code="TOP-SLIVER",
+                    issue_type="sliver_polygon",
+                    title="Sliver polygon",
+                    message=(
+                        f"Feature {index} is a sliver: area {area:.6g} m², "
+                        f"perimeter {perimeter:.6g} m{units.note}."
+                    ),
+                    severity=Severity.WARNING,
+                    category="topology",
+                    recommendation=(
+                        "Review whether the feature is a sliver or a valid small object."
+                    ),
+                    risk=RepairRisk.REVIEW,
+                    geometry=geometry,
+                    layer=layer,
+                    feature_index=index,
+                    metadata={"area": float(area), "perimeter": float(perimeter)},
                 ),
-                severity=Severity.WARNING,
-                category="topology",
-                recommendation="Review whether the feature is a sliver or a valid small object.",
-                risk=RepairRisk.REVIEW,
-                geometry=geometry,
-                layer=layer,
-                feature_index=index,
-                metadata={"area": float(area), "perimeter": float(perimeter)},
+                "core.topology.sliver",
             )
         )
     return findings
@@ -379,18 +415,22 @@ _POLYGONAL = frozenset({"Polygon", "MultiPolygon"})
 
 def _road_issues(items: Sequence[BaseGeometry], layer: str, tolerance: float) -> list[DatasetIssue]:
     findings = [
-        _issue(
-            code="GEO-UNEXPECTED-TYPE",
-            issue_type="unexpected_geometry_type",
-            title="Unexpected Geometry Type",
-            message=f"{geometry.geom_type} is not allowed by the road preset.",
-            severity=Severity.ERROR,
-            category="geometry",
-            recommendation="Convert the feature to one of: LineString, MultiLineString.",
-            risk=RepairRisk.REVIEW,
-            geometry=geometry,
-            layer=layer,
-            feature_index=index,
+        stamp_issue(
+            _issue(
+                code="GEO-UNEXPECTED-TYPE",
+                issue_type="unexpected_geometry_type",
+                title="Unexpected Geometry Type",
+                message=f"{geometry.geom_type} is not allowed by the road preset.",
+                severity=Severity.ERROR,
+                category="geometry",
+                recommendation="Convert the feature to one of: LineString, MultiLineString.",
+                risk=RepairRisk.REVIEW,
+                geometry=geometry,
+                layer=layer,
+                feature_index=index,
+            ),
+            GEOMETRY_RULE_REGISTRY,
+            "core.geometry.unexpected-type",
         )
         for index, geometry in enumerate(items)
         if geometry.geom_type not in _ROAD_GEOMETRY_TYPES
@@ -416,22 +456,25 @@ def _road_issues(items: Sequence[BaseGeometry], layer: str, tolerance: float) ->
             else RepairRisk.REVIEW
         )
         findings.append(
-            _issue(
-                code=f"ROAD-{item.issue_type.value.upper()}",
-                issue_type=item.issue_type.value,
-                title=item.issue_type.value.replace("_", " ").title(),
-                message=item.message,
-                severity=Severity.WARNING,
-                category="network",
-                recommendation="Preview road-network repair and verify connectivity.",
-                risk=risk,
-                geometry=shapely.from_wkt(item.location_wkt),
-                layer=layer,
-                feature_index=owners[item.feature_indices[0]] if item.feature_indices else None,
-                related_feature_index=owners[item.feature_indices[1]]
-                if len(item.feature_indices) > 1
-                else None,
-                metadata={"metric": item.metric},
+            stamp_network_issue(
+                _issue(
+                    code=f"ROAD-{item.issue_type.value.upper()}",
+                    issue_type=item.issue_type.value,
+                    title=item.issue_type.value.replace("_", " ").title(),
+                    message=item.message,
+                    severity=Severity.WARNING,
+                    category="network",
+                    recommendation="Preview road-network repair and verify connectivity.",
+                    risk=risk,
+                    geometry=shapely.from_wkt(item.location_wkt),
+                    layer=layer,
+                    feature_index=owners[item.feature_indices[0]] if item.feature_indices else None,
+                    related_feature_index=owners[item.feature_indices[1]]
+                    if len(item.feature_indices) > 1
+                    else None,
+                    metadata={"metric": item.metric},
+                ),
+                rule_id_for_road_issue(item.issue_type),
             )
         )
     return findings
@@ -488,18 +531,21 @@ def _cross_layer_issues(
             title = "Forbidden layer intersection"
             recommendation = f"Review the conflict with {rule.reference_layer}."
         findings.append(
-            _issue(
-                code=f"TOP-{rule.rule_type.value.upper()}",
-                issue_type=rule.rule_type.value,
-                title=title,
-                message=f"Feature {index} violates {rule.rule_type.value}.",
-                severity=rule.severity,
-                category="topology",
-                recommendation=recommendation,
-                risk=RepairRisk.DANGEROUS,
-                geometry=issue_geometry,
-                layer=rule.layer,
-                feature_index=index,
+            stamp_topology_issue(
+                _issue(
+                    code=f"TOP-{rule.rule_type.value.upper()}",
+                    issue_type=rule.rule_type.value,
+                    title=title,
+                    message=f"Feature {index} violates {rule.rule_type.value}.",
+                    severity=rule.severity,
+                    category="topology",
+                    recommendation=recommendation,
+                    risk=RepairRisk.DANGEROUS,
+                    geometry=issue_geometry,
+                    layer=rule.layer,
+                    feature_index=index,
+                ),
+                rule_id_for_topology_type(rule.rule_type),
             )
         )
     return findings
