@@ -26,6 +26,10 @@ from geoqc.infrastructure.gis.geometry_rules import (
     GEOMETRY_RULE_REGISTRY,
     rule_id_for_geometry_issue,
 )
+from geoqc.infrastructure.gis.network_rules import (
+    rule_id_for_road_issue,
+    stamp_network_issue,
+)
 from geoqc.infrastructure.gis.rule_execution import stamp_issue
 from geoqc.infrastructure.gis.shapely_geometry_validator import ShapelyGeometryValidator
 from geoqc.infrastructure.gis.shapely_spatial_intelligence import ShapelyRoadNetworkAnalyzer
@@ -343,7 +347,9 @@ def _minimum_area_issues(
                 ),
                 severity=severity,
                 category="topology",
-                recommendation="Review whether the feature is a sliver, island, or valid small object.",
+                recommendation=(
+                    "Review whether the feature is a sliver, island, or valid small object."
+                ),
                 risk=RepairRisk.REVIEW,
                 geometry=geometry,
                 layer=layer,
@@ -389,7 +395,9 @@ def _sliver_issues(
                     ),
                     severity=Severity.WARNING,
                     category="topology",
-                    recommendation="Review whether the feature is a sliver or a valid small object.",
+                    recommendation=(
+                        "Review whether the feature is a sliver or a valid small object."
+                    ),
                     risk=RepairRisk.REVIEW,
                     geometry=geometry,
                     layer=layer,
@@ -448,22 +456,25 @@ def _road_issues(items: Sequence[BaseGeometry], layer: str, tolerance: float) ->
             else RepairRisk.REVIEW
         )
         findings.append(
-            _issue(
-                code=f"ROAD-{item.issue_type.value.upper()}",
-                issue_type=item.issue_type.value,
-                title=item.issue_type.value.replace("_", " ").title(),
-                message=item.message,
-                severity=Severity.WARNING,
-                category="network",
-                recommendation="Preview road-network repair and verify connectivity.",
-                risk=risk,
-                geometry=shapely.from_wkt(item.location_wkt),
-                layer=layer,
-                feature_index=owners[item.feature_indices[0]] if item.feature_indices else None,
-                related_feature_index=owners[item.feature_indices[1]]
-                if len(item.feature_indices) > 1
-                else None,
-                metadata={"metric": item.metric},
+            stamp_network_issue(
+                _issue(
+                    code=f"ROAD-{item.issue_type.value.upper()}",
+                    issue_type=item.issue_type.value,
+                    title=item.issue_type.value.replace("_", " ").title(),
+                    message=item.message,
+                    severity=Severity.WARNING,
+                    category="network",
+                    recommendation="Preview road-network repair and verify connectivity.",
+                    risk=risk,
+                    geometry=shapely.from_wkt(item.location_wkt),
+                    layer=layer,
+                    feature_index=owners[item.feature_indices[0]] if item.feature_indices else None,
+                    related_feature_index=owners[item.feature_indices[1]]
+                    if len(item.feature_indices) > 1
+                    else None,
+                    metadata={"metric": item.metric},
+                ),
+                rule_id_for_road_issue(item.issue_type),
             )
         )
     return findings
