@@ -1,8 +1,13 @@
 from pathlib import Path
 
-from geoqc.domain.models import GeographicPoint, QualityReport, QualityReportIssue
-from geoqc.domain.rules import Severity
-from geoqc.infrastructure.reporting import HtmlReportRenderer
+import pytest
+
+pytest.importorskip("jinja2")
+pytest.importorskip("folium")
+
+from geoqc.domain.models import GeographicPoint, QualityReport, QualityReportIssue  # noqa: E402
+from geoqc.domain.rules import Severity  # noqa: E402
+from geoqc.infrastructure.reporting import HtmlReportRenderer  # noqa: E402
 
 
 def _report() -> QualityReport:

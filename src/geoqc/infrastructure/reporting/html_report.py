@@ -1,19 +1,28 @@
 """Jinja2 adapter for self-contained HTML quality reports."""
 
+from __future__ import annotations
+
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescape
-
 from geoqc.domain.models import QualityReport
 from geoqc.infrastructure.reporting.interactive_map import InteractiveMapRenderer
+
+_REPORT_EXTRA_ERROR = (
+    'HTML reports require the optional "report" extra. Install it with: pip install "geoqc[report]"'
+)
 
 
 class HtmlReportRenderer:
     """Render normalized quality data as a modern standalone HTML document."""
 
     def __init__(self, map_renderer: InteractiveMapRenderer | None = None) -> None:
+        try:
+            from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescape
+        except ModuleNotFoundError as exc:
+            raise ModuleNotFoundError(_REPORT_EXTRA_ERROR, name=exc.name) from exc
+
         self._environment = Environment(
             loader=PackageLoader("geoqc.infrastructure.reporting", "templates"),
             autoescape=select_autoescape(enabled_extensions=("html", "xml"), default=True),

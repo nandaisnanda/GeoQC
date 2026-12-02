@@ -220,6 +220,8 @@ def test_profile_loader_rejects_missing_file_and_non_object_root(tmp_path: Path)
 
 
 def test_audit_file_writes_issue_layers_and_json_html_reports(tmp_path: Path) -> None:
+    pytest.importorskip("jinja2")
+    pytest.importorskip("folium")
     source = tmp_path / "parcels.geojson"
     frame = gpd.GeoDataFrame(
         {"parcel_id": [1, 1], "status": ["active", "wrong"]},

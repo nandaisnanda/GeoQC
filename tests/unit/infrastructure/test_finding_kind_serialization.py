@@ -154,6 +154,8 @@ def test_gpkg_issue_layer_appends_new_columns_without_changing_old_ones(
 
 
 def test_html_report_shows_kind_version_and_source(tmp_path: Path) -> None:
+    pytest.importorskip("jinja2")
+    pytest.importorskip("folium")
     path = write_audit_report(_audit(), tmp_path / "report.html")
     html = path.read_text(encoding="utf-8")
     assert "Kind: contextual_inconsistency · Rule v1.0.0 · Source: built-in, geoqc" in html

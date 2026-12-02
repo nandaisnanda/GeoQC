@@ -1,6 +1,10 @@
 from pathlib import Path
 
-from shapely.geometry import LineString, box
+import pytest
+
+pytest.importorskip("folium")
+
+from shapely.geometry import LineString, box  # noqa: E402
 
 from geoqc import (
     DatasetSnapshot,

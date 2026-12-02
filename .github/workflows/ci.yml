@@ -71,6 +71,24 @@ jobs:
           .artifact-venv/bin/python -c "import geoqc; print(geoqc.__version__)"
           .artifact-venv/bin/geoqc --help
 
+  python-core:
+    name: Python core + dev (no extras)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install core and dev dependencies only
+        run: uv sync --frozen
+
+      - name: Test without optional extras
+        run: uv run --no-sync pytest --no-cov
+
   web:
     name: Web client
     runs-on: ubuntu-latest
