@@ -25,6 +25,7 @@ from geoqc.domain.models import (
 from geoqc.domain.rules import Severity
 from geoqc.infrastructure.gis.crs_analysis import _guess_missing_crs
 from geoqc.infrastructure.gis.dataset_values import _kind, _wkt
+from geoqc.infrastructure.gis.geometry_rules import run_unexpected_geometry_type_rule
 
 MISSING_CRS_MESSAGE = "Dataset CRS is missing."
 _METRIC_PRESETS = frozenset(
@@ -145,34 +146,9 @@ def _metric_skip_reason(frame: gpd.GeoDataFrame, profile: QualityProfile) -> str
 def _geometry_type_issues(
     frame: gpd.GeoDataFrame, layer: str, profile: QualityProfile
 ) -> list[DatasetIssue]:
-    if not profile.expected_geometry_types:
-        return []
-    allowed = {item.casefold() for item in profile.expected_geometry_types}
-    issues: list[DatasetIssue] = []
-    for index, geometry in enumerate(frame.geometry):
-        if geometry.geom_type.casefold() not in allowed:
-            issues.append(
-                DatasetIssue(
-                    code="GEO-UNEXPECTED-TYPE",
-                    issue_type="unexpected_geometry_type",
-                    title="Unexpected Geometry Type",
-                    message=f"{geometry.geom_type} is not allowed by the profile.",
-                    severity=Severity.ERROR,
-                    category="geometry",
-                    recommendation=(
-                        "Convert the feature to one of: "
-                        + ", ".join(profile.expected_geometry_types)
-                        + "."
-                    ),
-                    repair_risk=RepairRisk.REVIEW,
-                    geometry_kind=_kind(geometry),
-                    geometry_wkt=_wkt(geometry),
-                    layer=layer,
-                    feature_index=index,
-                    check_name="geometry",
-                )
-            )
-    return issues
+    return run_unexpected_geometry_type_rule(
+        tuple(frame.geometry), layer, profile.expected_geometry_types
+    )
 
 
 def _attribute_issues(

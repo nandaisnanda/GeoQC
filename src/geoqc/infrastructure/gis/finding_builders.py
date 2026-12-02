@@ -22,6 +22,11 @@ from geoqc.domain.models import (
 )
 from geoqc.domain.models.spatial_intelligence import RoadIssueType, RoadNetworkConfig
 from geoqc.domain.rules import Severity
+from geoqc.infrastructure.gis.geometry_rules import (
+    GEOMETRY_RULE_REGISTRY,
+    rule_id_for_geometry_issue,
+)
+from geoqc.infrastructure.gis.rule_execution import stamp_issue
 from geoqc.infrastructure.gis.shapely_geometry_validator import ShapelyGeometryValidator
 from geoqc.infrastructure.gis.shapely_spatial_intelligence import ShapelyRoadNetworkAnalyzer
 from geoqc.infrastructure.gis.spatial_helpers import (
@@ -89,18 +94,22 @@ def _geometry_issues(items: Sequence[BaseGeometry], layer: str) -> list[DatasetI
         for issue in detected:
             title, recommendation, severity, risk = _GEOMETRY_DETAILS[issue.issue_type]
             findings.append(
-                _issue(
-                    code=f"GEO-{issue.issue_type.value.upper()}",
-                    issue_type=issue.issue_type.value,
-                    title=title,
-                    message=issue.message,
-                    severity=severity,
-                    category="geometry",
-                    recommendation=recommendation,
-                    risk=risk,
-                    geometry=geometry,
-                    layer=layer,
-                    feature_index=index,
+                stamp_issue(
+                    _issue(
+                        code=f"GEO-{issue.issue_type.value.upper()}",
+                        issue_type=issue.issue_type.value,
+                        title=title,
+                        message=issue.message,
+                        severity=severity,
+                        category="geometry",
+                        recommendation=recommendation,
+                        risk=risk,
+                        geometry=geometry,
+                        layer=layer,
+                        feature_index=index,
+                    ),
+                    GEOMETRY_RULE_REGISTRY,
+                    rule_id_for_geometry_issue(issue.issue_type),
                 )
             )
     return findings
@@ -379,18 +388,22 @@ _POLYGONAL = frozenset({"Polygon", "MultiPolygon"})
 
 def _road_issues(items: Sequence[BaseGeometry], layer: str, tolerance: float) -> list[DatasetIssue]:
     findings = [
-        _issue(
-            code="GEO-UNEXPECTED-TYPE",
-            issue_type="unexpected_geometry_type",
-            title="Unexpected Geometry Type",
-            message=f"{geometry.geom_type} is not allowed by the road preset.",
-            severity=Severity.ERROR,
-            category="geometry",
-            recommendation="Convert the feature to one of: LineString, MultiLineString.",
-            risk=RepairRisk.REVIEW,
-            geometry=geometry,
-            layer=layer,
-            feature_index=index,
+        stamp_issue(
+            _issue(
+                code="GEO-UNEXPECTED-TYPE",
+                issue_type="unexpected_geometry_type",
+                title="Unexpected Geometry Type",
+                message=f"{geometry.geom_type} is not allowed by the road preset.",
+                severity=Severity.ERROR,
+                category="geometry",
+                recommendation="Convert the feature to one of: LineString, MultiLineString.",
+                risk=RepairRisk.REVIEW,
+                geometry=geometry,
+                layer=layer,
+                feature_index=index,
+            ),
+            GEOMETRY_RULE_REGISTRY,
+            "core.geometry.unexpected-type",
         )
         for index, geometry in enumerate(items)
         if geometry.geom_type not in _ROAD_GEOMETRY_TYPES
