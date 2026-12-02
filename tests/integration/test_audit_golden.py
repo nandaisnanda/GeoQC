@@ -6,11 +6,20 @@ from pathlib import Path
 
 import geoqc
 from geoqc.domain.models import DatasetIssue
+from geoqc.domain.rules.builtin import build_builtin_rule_registry
 from geoqc.infrastructure.gis.profile_loading import load_builtin_preset
 
 SAMPLE_DEFECTS = Path(__file__).parents[2] / "examples" / "sample_defects.gpkg"
 
 GoldenFinding = tuple[str, str, str, str, int | None, int | None, str, str]
+
+
+def _assert_registered_metadata(issues: tuple[DatasetIssue, ...]) -> None:
+    registry = build_builtin_rule_registry()
+    for issue in issues:
+        assert issue.rule_id is not None
+        meta = registry.metadata(issue.rule_id)
+        assert issue.rule_version == meta.version
 
 
 def _signature(issues: tuple[DatasetIssue, ...]) -> list[GoldenFinding]:
@@ -33,6 +42,7 @@ def _signature(issues: tuple[DatasetIssue, ...]) -> list[GoldenFinding]:
 def test_golden_sample_defects_parcels_default() -> None:
     result = geoqc.audit_dataset(SAMPLE_DEFECTS, layer="parcels")
 
+    _assert_registered_metadata(result.issues)
     assert _signature(result.issues) == [
         (
             "GEO-SELF_INTERSECTION",
@@ -78,6 +88,8 @@ def test_golden_sample_defects_parcels_preset() -> None:
 
     assert _signature(parcel_result.issues) == expected
     assert _signature(bidang_result.issues) == expected
+    _assert_registered_metadata(parcel_result.issues)
+    _assert_registered_metadata(bidang_result.issues)
 
 
 def test_golden_sample_defects_roads_default_and_presets() -> None:
@@ -115,3 +127,5 @@ def test_golden_sample_defects_roads_default_and_presets() -> None:
             "rule_violation",
         ),
     ]
+    _assert_registered_metadata(road_result.issues)
+    _assert_registered_metadata(jalan_result.issues)
