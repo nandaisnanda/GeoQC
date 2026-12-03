@@ -40,11 +40,23 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _canonical_geometry(geometry: BaseGeometry) -> BaseGeometry:
+    """Unwrap single-part Multi* wrappers (e.g. GPKG promotion) and normalize."""
+    if geometry.geom_type in {"MultiPoint", "MultiLineString", "MultiPolygon"}:
+        parts = shapely.get_parts(geometry)
+        if len(parts) == 1:
+            geometry = parts[0]
+    try:
+        return shapely.normalize(geometry)
+    except shapely.errors.ShapelyError:
+        return geometry
+
+
 def geometry_hashes(geometries: Sequence[BaseGeometry]) -> tuple[str, ...]:
     """Return a deterministic SHA-256 hash per geometry using canonical WKB."""
     hashes: list[str] = []
     for geometry in geometries:
-        wkb = shapely.to_wkb(geometry, hex=False)
+        wkb = shapely.to_wkb(_canonical_geometry(geometry), hex=False)
         hashes.append(sha256(wkb).hexdigest())
     return tuple(hashes)
 
