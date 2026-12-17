@@ -6,7 +6,7 @@ All notable changes to GeoQC are documented here. This project follows
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-01
+## [0.2.0] - 2026-12-17
 
 ### Highlights
 
@@ -38,7 +38,8 @@ All notable changes to GeoQC are documented here. This project follows
 
 - Locked dependencies moved to the lowest releases without known advisories:
   certifi 2026.10.19, opentelemetry-api 1.45.2 (`api` extra, CVE-2026-126360),
-  and in the web client undici 7.30.1, vite 8.3.3, and vitest 5.0.3. TypeScript
+  and in the web client undici 7.30.1, vite 8.4.4, vitest 5.0.3, and updated
+  `cross-spawn`/`minimatch` transitive pins (`npm audit` clean). TypeScript
   in the web client is capped below 7.
 - cryptography moved to 50.0.0 for PYSEC-2026-3552 (CVE-2026-69247). Only the
   Linux dev toolchain pulls it in, through twine, keyring, and secretstorage.
@@ -73,6 +74,14 @@ All notable changes to GeoQC are documented here. This project follows
 
 ### Added
 
+- Built-in geometry, CRS, topology, road-network, and attribute checks are
+  registered under the ADR 0006 rule contract (`geoqc.domain.rules.builtin`),
+  documented in [docs/rules-catalog.md](docs/rules-catalog.md), and discoverable
+  via `geoqc rules list`.
+- Repair safety and audit workflow ([ADR 0008](docs/adr/0008-repair-safety-and-audit.md)):
+  operations are classified into `SAFE`, `RISKY`, and `UNSAFE` risk tiers with
+  explicit approval gates (`--approve-risky`, `--approve-all`), post-repair
+  verification, and deterministic repair audit manifests on `geoqc fix`.
 - Findings now carry `kind`, `rule_version` and `provenance`. JSON issues add
   `kind`, `rule_version` and `provenance` (`origin`, `source`) after the
   existing keys. GeoPackage issue layers add `kind`, `rule_version`,
