@@ -33,8 +33,10 @@ class RuleCategory(StrEnum):
 
     ATTRIBUTE = "attribute"
     COMPLETENESS = "completeness"
+    CRS = "crs"
     GEOMETRY = "geometry"
     METADATA = "metadata"
+    NETWORK = "network"
     TOPOLOGY = "topology"
 
 

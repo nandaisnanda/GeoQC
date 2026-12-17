@@ -14,6 +14,10 @@ from geoqc.domain.models.quality_workflow import (
     TopologyRule,
 )
 from geoqc.infrastructure.gis.spatial_helpers import _has_finite_coordinates
+from geoqc.infrastructure.gis.topology_registered_rules import (
+    rule_id_for_topology_type,
+    stamp_topology_issue,
+)
 
 AttributeValue = str | int | float | bool | None
 
@@ -89,21 +93,24 @@ def _issue(
     related: int | None = None,
     metadata: Mapping[str, str | int | float | bool | None] | None = None,
 ) -> DatasetIssue:
-    return DatasetIssue(
-        code=f"TOP-{rule.rule_type.value.upper().replace('_', '-')}",
-        issue_type=rule.rule_type.value,
-        title=title,
-        message=message,
-        severity=rule.severity,
-        category="topology",
-        recommendation=recommendation,
-        repair_risk=RepairRisk.REVIEW,
-        geometry_kind=_kind(geometry),
-        geometry_wkt=str(shapely.to_wkt(geometry, rounding_precision=-1)),
-        layer=rule.layer,
-        feature_index=feature_index,
-        related_feature_index=related,
-        metadata=metadata or {},
+    return stamp_topology_issue(
+        DatasetIssue(
+            code=f"TOP-{rule.rule_type.value.upper().replace('_', '-')}",
+            issue_type=rule.rule_type.value,
+            title=title,
+            message=message,
+            severity=rule.severity,
+            category="topology",
+            recommendation=recommendation,
+            repair_risk=RepairRisk.REVIEW,
+            geometry_kind=_kind(geometry),
+            geometry_wkt=str(shapely.to_wkt(geometry, rounding_precision=-1)),
+            layer=rule.layer,
+            feature_index=feature_index,
+            related_feature_index=related,
+            metadata=metadata or {},
+        ),
+        rule_id_for_topology_type(rule.rule_type),
     )
 
 

@@ -195,6 +195,7 @@ class DatasetIssue:
     related_feature_id: str | int | None = None
     metadata: Mapping[str, str | int | float | bool | None] = field(default_factory=dict)
     check_name: str | None = None
+    rule_id: str | None = None
     kind: FindingKind = FindingKind.RULE_VIOLATION
     rule_version: str = DEFAULT_RULE_VERSION
     provenance: Provenance = BUILT_IN_PROVENANCE
@@ -261,6 +262,7 @@ class DatasetIssue:
             "feature_id": self.feature_id,
             "related_feature_id": self.related_feature_id,
             "metadata": dict(self.metadata),
+            "rule_id": self.rule_id,
             "kind": self.kind.value,
             "rule_version": self.rule_version,
             "provenance": {

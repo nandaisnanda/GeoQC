@@ -39,7 +39,8 @@ from geoqc.application.parallel.scheduler import TaskScheduler
 from geoqc.application.services import BatchProcessor
 from geoqc.domain.models import DatasetAuditResult, RepairStatus
 from geoqc.domain.models.spatial_intelligence import RoadNetworkRepairConfig
-from geoqc.domain.rules import Severity
+from geoqc.domain.rules import RuleCategory, Severity
+from geoqc.domain.rules.builtin import build_builtin_rule_registry
 from geoqc.infrastructure.gis.dataset_audit import _SUPPORTED_SUFFIXES
 from geoqc.infrastructure.gis.dataset_checks import MISSING_CRS_MESSAGE
 from geoqc.infrastructure.gis.impact import ImpactSummary, load_impact
@@ -89,6 +90,67 @@ for _command in delivery_app.registered_commands:
     )
     if _name in _ADVANCED_COMMANDS:
         _command.hidden = True
+
+rules_app: typer.Typer = typer.Typer(
+    name="rules",
+    help="Inspect registered GeoQC quality rules.",
+    no_args_is_help=True,
+    pretty_exceptions_enable=False,
+)
+app.add_typer(rules_app, name="rules", hidden=True)
+
+
+@rules_app.command("list", short_help="List all registered built-in quality rules.")
+def list_rules(
+    category: str | None = typer.Option(
+        None,
+        "--category",
+        help="Filter rules by category (geometry, topology, attribute, crs, network).",
+    ),
+    json_output: bool = typer.Option(
+        False,
+        "--json",
+        help="Print rules as JSON.",
+    ),
+) -> None:
+    """List registered built-in rules with id, version, category, and severity."""
+    registry = build_builtin_rule_registry()
+    selected_category: RuleCategory | None = None
+    if category is not None:
+        try:
+            selected_category = RuleCategory(category.strip().casefold())
+        except ValueError as error:
+            valid = ", ".join(item.value for item in RuleCategory)
+            typer.echo(f"Error: unknown category {category!r}. Valid: {valid}", err=True)
+            raise typer.Exit(code=2) from error
+
+    rows = []
+    for rule in registry:
+        if selected_category is not None and rule.category is not selected_category:
+            continue
+        meta = registry.metadata(rule.id)
+        rows.append(
+            {
+                "id": rule.id,
+                "version": meta.version,
+                "category": rule.category.value,
+                "severity": meta.severity.value,
+            }
+        )
+
+    if json_output:
+        typer.echo(json.dumps(rows, indent=2))
+        return
+
+    id_width = max((len(row["id"]) for row in rows), default=2)
+    cat_width = max((len(row["category"]) for row in rows), default=8)
+    typer.echo(f"{'ID':<{id_width}}  {'VERSION':<7}  {'CATEGORY':<{cat_width}}  SEVERITY")
+    for row in rows:
+        typer.echo(
+            f"{row['id']:<{id_width}}  {row['version']:<7}  "
+            f"{row['category']:<{cat_width}}  {row['severity']}"
+        )
+
 
 AUDIT_SUFFIXES = (".fgb", ".geojson", ".gpkg", ".parquet", ".shp")
 _SHAPEFILE_SIDECARS = frozenset(
