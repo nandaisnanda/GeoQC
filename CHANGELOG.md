@@ -6,6 +6,71 @@ All notable changes to GeoQC are documented here. This project follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-01
+
+### Highlights
+
+- `geoqc fix` repairs safe geometry errors into a new file, processes every
+  layer of a multi-layer input when `--layer` is omitted, writes a
+  `geoqc_fix_log` audit layer, and flags overlaps, gaps, and self-intersecting
+  lines for your review. It never edits the source.
+- `geoqc check data.shp` works with no options. GeoQC picks a generic preset
+  from the layer geometry and prints which one it chose.
+- Generic line layers skip road-network checks, so rivers and contours no
+  longer get `ROAD-DEAD_END` findings. Use `--preset jalan` for roads.
+- Generic polygon layers flag slivers (under 1 m² or very thin) as warnings.
+- Indonesian presets ship inside the package: `bidang-tanah`, `kawasan-hutan`,
+  `konsesi-kawasan-hutan`, `batas-administrasi`, and `jalan`. Run `geoqc presets` to list them.
+- A dataset with no CRS now gets a hint with a suggested CRS, and checks that
+  need metres are skipped with a clear reason.
+- `geoqc check` writes its issue GeoPackage and HTML report to a
+  `geoqc_output` folder next to the input. `--no-output` turns this off.
+- `geoqc check` on a multi-layer GeoPackage checks every layer and reports
+  each one.
+- Check results now end with a verdict line such as
+  `FAIL: 2 errors, 1 warning (score 97/100)` and the three most common issue
+  codes, plus an affected-area/length impact summary.
+- `geoqc --help` lists five everyday commands: check, fix, audit,
+  repair-roads, presets. `batch`, `html-report`, `crs-scan`, `axis-order`, and
+  `datum-shift` still work and are documented under Advanced commands.
+
+### Security
+
+- Locked dependencies moved to the lowest releases without known advisories:
+  certifi 2026.10.19, opentelemetry-api 1.45.2 (`api` extra, CVE-2026-126360),
+  and in the web client undici 7.30.1, vite 8.3.3, and vitest 5.0.3. TypeScript
+  in the web client is capped below 7.
+- cryptography moved to 50.0.0 for PYSEC-2026-3552 (CVE-2026-69247). Only the
+  Linux dev toolchain pulls it in, through twine, keyring, and secretstorage.
+
+### Changed
+
+- `geoqc fix` flags self-intersecting or non-simple lines as `self_intersection`
+  for review and leaves their geometry unchanged.
+- `geoqc fix` without `--layer` now fixes every layer of a multi-layer input
+  into the same GeoPackage and prints one line per layer.
+- `geoqc fix` writes a `geoqc_fix_log` layer with one row per touched or
+  flagged feature: actions, area before and after, area change, and max shift.
+- Road checks report each unconnected endpoint once. `ROAD-DEAD_END` and
+  `TOP-NO-DANGLES` on the same endpoint merge into one finding that keeps both
+  rule ids in `rule_codes`.
+- A road end with no other road within the preset's overshoot/undershoot
+  tolerance is now info, not a warning. Info findings no longer count in
+  "features with errors" and do not fail the quality gate.
+- The CI workflow now runs on Ubuntu and Windows (Python 3.12 and 3.13) and
+  includes a core+dev job with no optional extras installed.
+- Modular dataset auditing, profile validation, scoring, exports, and legacy wrappers
+  now share a single implementation. The historical API entry point re-exports
+  the canonical router-based application.
+- Disabled checks consistently report `Check not selected by quality profile.`
+  Legacy argument and wrapper deprecations are explicitly tested.
+- CRS scan baselines and output are now independent of argument ordering, and
+  batch discovery rejects unsafe symbolic-link traversal while retaining stable
+  per-item messages and aggregate exit-code precedence.
+- API errors now carry a safe code, message, and request ID; rate-limit and job
+  storage are bounded; queued upload bytes are staged in isolated temporary
+  directories; and metrics use fixed status classes plus rate/job-duration data.
+
 ### Added
 
 - Findings now carry `kind`, `rule_version` and `provenance`. JSON issues add
@@ -23,90 +88,10 @@ All notable changes to GeoQC are documented here. This project follows
   `provenance`. `RuleRegistry.register()` accepts optional metadata and
   validates semver; `RuleRegistry.metadata()` reads it back. The `Rule`
   protocol and `AuditIssue.to_dict()` output are unchanged. See ADR 0006.
-
-### Removed
-
-- Run outputs under `testdata/` (`geoqc_output/`, repaired GeoPackages and their
-  report) are no longer tracked in git. The `.gitignore` now covers
-  `geoqc_output/`, `*_repaired.gpkg`, `*_report.json`, `*_report.html` and
-  `*_issues.gpkg`.
-
-### Changed
-
-- `geoqc fix` flags self-intersecting or non-simple lines as `self_intersection`
-  for review and leaves their geometry unchanged.
-- `geoqc fix` without `--layer` now fixes every layer of a multi-layer input
-  into the same GeoPackage and prints one line per layer.
-- `geoqc fix` writes a `geoqc_fix_log` layer with one row per touched or
-  flagged feature: actions, area before and after, area change, and max shift.
-- Road checks report each unconnected endpoint once. `ROAD-DEAD_END` and
-  `TOP-NO-DANGLES` on the same endpoint merge into one finding that keeps both
-  rule ids in `rule_codes`.
-- A road end with no other road within the preset's overshoot/undershoot
-  tolerance is now info, not a warning. Info findings no longer count in
-  "features with errors" and do not fail the quality gate.
-- The CI workflow now runs on Ubuntu and Windows (Python 3.12 and 3.13).
-
-### Fixed
-
-- `geoqc check` and `geoqc audit` no longer report a bare PASS on line layers
-  run without road checks. The terminal prints `PASS (road checks skipped)`,
-  the JSON report adds `"road_checks_skipped": true`, and the HTML report shows
-  a note to rerun with `--preset jalan`.
-- `geoqc check` on an unsupported format such as `.csv` prints only the
-  format error, without the preceding `Preset:` line.
-
-## [0.2.0] - 2026-10-30
-
-### Highlights
-
-- `geoqc fix` repairs safe geometry errors into a new file and flags overlaps
-  and gaps for your review. It never edits the source.
-- `geoqc check data.shp` works with no options. GeoQC picks a generic preset
-  from the layer geometry and prints which one it chose.
-- Generic line layers skip road-network checks, so rivers and contours no
-  longer get `ROAD-DEAD_END` findings. Use `--preset jalan` for roads.
-- Generic polygon layers flag slivers (under 1 m² or very thin) as warnings.
-- Indonesian presets ship inside the package: `bidang-tanah`, `kawasan-hutan`,
-  `konsesi-kawasan-hutan`, `batas-administrasi`, and `jalan`. Run `geoqc presets` to list them.
-- A dataset with no CRS now gets a hint with a suggested CRS, and checks that
-  need metres are skipped with a clear reason.
-- `geoqc check` writes its issue GeoPackage and HTML report to a
-  `geoqc_output` folder next to the input. `--no-output` turns this off.
-- `geoqc check` on a multi-layer GeoPackage checks every layer and reports
-  each one.
-- Check results now end with a verdict line such as
-  `FAIL: 2 errors, 1 warning (score 97/100)` and the three most common issue
-  codes.
-- `geoqc --help` lists five everyday commands: check, fix, audit,
-  repair-roads, presets. `batch`, `html-report`, `crs-scan`, `axis-order`, and
-  `datum-shift` still work and are documented under Advanced commands.
-
-### Security
-
-- Locked dependencies moved to the lowest releases without known advisories:
-  certifi 2026.10.19, opentelemetry-api 1.45.1 (`api` extra), and in the web
-  client undici 7.30.1, vite 8.3.3, and vitest 5.0.3. TypeScript in the web
-  client is capped below 7.
-- cryptography moved to 50.0.0 for PYSEC-2026-3552 (CVE-2026-69247). Only the
-  Linux dev toolchain pulls it in, through twine, keyring, and secretstorage.
-
-### Changed
-
-- Modular dataset auditing, profile validation, scoring, exports, and legacy wrappers
-  now share a single implementation. The historical API entry point re-exports
-  the canonical router-based application.
-- Disabled checks consistently report `Check not selected by quality profile.`
-  Legacy argument and wrapper deprecations are explicitly tested.
-- CRS scan baselines and output are now independent of argument ordering, and
-  batch discovery rejects unsafe symbolic-link traversal while retaining stable
-  per-item messages and aggregate exit-code precedence.
-- API errors now carry a safe code, message, and request ID; rate-limit and job
-  storage are bounded; queued upload bytes are staged in isolated temporary
-  directories; and metrics use fixed status classes plus rate/job-duration data.
-
-### Added
-
+- Impact summary (affected area/length in metric units) in `geoqc check`, JSON,
+  and HTML reports.
+- Synthetic recall benchmark suite and accepted QGIS plugin architecture
+  decision ([ADR 0007](docs/adr/0007-qgis-plugin.md)).
 - `examples/sample_defects.gpkg`, a 120 KB quick-start dataset with known
   self-intersection, sliver, overlap, and disconnected-road defects.
 - Typed API configuration; API-key/Bearer authentication; process-local rate
@@ -152,6 +137,16 @@ All notable changes to GeoQC are documented here. This project follows
 
 ### Fixed
 
+- Optional `report` dependencies (`folium`, `branca`, `jinja2`) are now
+  lazy-imported inside reporting adapters with an error pointing to
+  `pip install "geoqc[report]"`, so core+dev installs collect and run `pytest`
+  without optional extras.
+- `geoqc check` and `geoqc audit` no longer report a bare PASS on line layers
+  run without road checks. The terminal prints `PASS (road checks skipped)`,
+  the JSON report adds `"road_checks_skipped": true`, and the HTML report shows
+  a note to rerun with `--preset jalan`.
+- `geoqc check` on an unsupported format such as `.csv` prints only the
+  format error, without the preceding `Preset:` line.
 - Default audits now report exact duplicate feature geometry as
   `TOP-NO-DUPLICATE` and all audit CLI paths use the canonical quality gate.
 
@@ -188,6 +183,13 @@ All notable changes to GeoQC are documented here. This project follows
 - The duplicate check no longer raises a GEOS error on collections of collapsed
   rings, the road analyzer skips lines whose buffer overflows near the float
   limit, and `boundary_must_match` skips points, which have no boundary.
+
+### Removed
+
+- Run outputs under `testdata/` (`geoqc_output/`, repaired GeoPackages and their
+  report) are no longer tracked in git. The `.gitignore` now covers
+  `geoqc_output/`, `*_repaired.gpkg`, `*_report.json`, `*_report.html` and
+  `*_issues.gpkg`.
 
 ## [0.1.0] - 2026-07-26
 

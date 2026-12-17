@@ -1,3 +1,5 @@
+import pytest
+
 from geoqc.domain.models import GeographicPoint, QualityReport, QualityReportIssue
 from geoqc.domain.rules import Severity
 from geoqc.infrastructure.reporting import InteractiveMapRenderer
@@ -39,6 +41,7 @@ def test_render_returns_none_when_report_has_no_geolocated_issues() -> None:
 
 
 def test_render_builds_markers_popups_fit_bounds_and_focus_api() -> None:
+    pytest.importorskip("folium")
     report = QualityReport(
         title="QC",
         dataset_name="parcels.gpkg",

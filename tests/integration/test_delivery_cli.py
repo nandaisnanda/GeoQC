@@ -65,6 +65,9 @@ def test_invalid_files(command: str, kind: str, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("command", ["crs-scan", "batch", "html-report"])
 def test_empty_dataset(command: str, tmp_path: Path) -> None:
+    if command == "html-report":
+        pytest.importorskip("jinja2")
+        pytest.importorskip("folium")
     path = tmp_path / "empty.gpkg"
     gpd.GeoDataFrame(geometry=[], crs="EPSG:4326").to_file(path)
     args = [command, str(path)]
@@ -182,6 +185,8 @@ def test_crs_scan_is_order_independent_and_preserves_missing_crs(tmp_path: Path)
 
 
 def test_html_creation_overwrite_and_quality_gate(dataset: Path, tmp_path: Path) -> None:
+    pytest.importorskip("jinja2")
+    pytest.importorskip("folium")
     target = tmp_path / "nested" / "report.html"
     args = ["html-report", str(dataset), str(target), "--json"]
     result = RUNNER.invoke(app, args)
@@ -213,6 +218,8 @@ def test_html_creation_overwrite_and_quality_gate(dataset: Path, tmp_path: Path)
 def test_html_atomic_failure_preserves_existing_file(
     dataset: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    pytest.importorskip("jinja2")
+    pytest.importorskip("folium")
     destination = tmp_path / "report.html"
     destination.write_text("keep me", encoding="utf-8")
 

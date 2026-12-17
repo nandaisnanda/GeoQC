@@ -111,6 +111,8 @@ def test_audit_line_layer_without_profile_flags_road_checks_skipped(tmp_path: Pa
 
 
 def test_audit_line_layer_html_report_shows_road_checks_skipped_note(tmp_path: Path) -> None:
+    pytest.importorskip("jinja2")
+    pytest.importorskip("folium")
     source = tmp_path / "lines.gpkg"
     gpd.GeoDataFrame(geometry=[LineString([(0, 0), (10, 0)])], crs="EPSG:32748").to_file(
         source, layer="roads"

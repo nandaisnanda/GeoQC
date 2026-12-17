@@ -11,21 +11,27 @@ from typing import cast
 
 import geopandas as gpd  # type: ignore[import-untyped]
 import pytest
-from fastapi.testclient import TestClient
-from shapely.geometry import Point
-from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from geoqc.interfaces.api import job_routes
-from geoqc.interfaces.api.app import create_app
-from geoqc.interfaces.api.jobs import JobManager, JobQueueFullError, JobState
-from geoqc.interfaces.api.metrics import MetricsRegistry
-from geoqc.interfaces.api.operations import (
+pytest.importorskip("fastapi")
+
+from fastapi.testclient import TestClient  # noqa: E402
+from shapely.geometry import Point  # noqa: E402
+from starlette.types import ASGIApp, Message, Receive, Scope, Send  # noqa: E402
+
+from geoqc.interfaces.api import job_routes  # noqa: E402
+from geoqc.interfaces.api.app import create_app  # noqa: E402
+from geoqc.interfaces.api.jobs import JobManager, JobQueueFullError, JobState  # noqa: E402
+from geoqc.interfaces.api.metrics import MetricsRegistry  # noqa: E402
+from geoqc.interfaces.api.operations import (  # noqa: E402
     JsonFormatter,
     RequestBodyTooLargeError,
     RequestSizeLimitMiddleware,
 )
-from geoqc.interfaces.api.rate_limit import FixedWindowRateLimiter, InMemoryRateLimitStorage
-from geoqc.interfaces.api.settings import ApiSettings, EnvironmentMode
+from geoqc.interfaces.api.rate_limit import (  # noqa: E402
+    FixedWindowRateLimiter,
+    InMemoryRateLimitStorage,
+)
+from geoqc.interfaces.api.settings import ApiSettings, EnvironmentMode  # noqa: E402
 
 
 def _settings(

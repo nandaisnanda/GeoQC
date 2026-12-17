@@ -153,6 +153,8 @@ def test_geographic_crs_is_measured_in_estimated_utm_with_note() -> None:
 
 
 def test_html_report_has_impact_section(tmp_path: Path) -> None:
+    pytest.importorskip("jinja2")
+    pytest.importorskip("folium")
     from geoqc import audit_dataset
 
     source = tmp_path / "parcels.gpkg"
@@ -219,6 +221,8 @@ def test_cli_multi_layer_prints_impact_per_layer(tmp_path: Path) -> None:
 
 
 def test_html_report_shows_skip_when_crs_missing(tmp_path: Path) -> None:
+    pytest.importorskip("jinja2")
+    pytest.importorskip("folium")
     from geoqc import audit_dataset
 
     source = tmp_path / "parcels.gpkg"

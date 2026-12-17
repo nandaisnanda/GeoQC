@@ -33,6 +33,8 @@ def _issue_rows(gpkg: Path) -> int:
 
 
 def test_check_writes_report_and_issue_gpkg_in_geoqc_output(tmp_path: Path) -> None:
+    pytest.importorskip("jinja2")
+    pytest.importorskip("folium")
     source = tmp_path / "parcels.shp"
     _write_parcels(source)
 
@@ -83,6 +85,8 @@ def test_explicit_paths_replace_the_defaults(tmp_path: Path) -> None:
 
 
 def test_explicit_report_still_written_with_no_output(tmp_path: Path) -> None:
+    pytest.importorskip("jinja2")
+    pytest.importorskip("folium")
     source = tmp_path / "parcels.shp"
     report = tmp_path / "custom.html"
     _write_parcels(source)
@@ -112,6 +116,8 @@ def test_missing_report_extra_skips_html_with_hint(
 
 
 def test_multi_layer_gpkg_writes_outputs_per_layer(tmp_path: Path) -> None:
+    pytest.importorskip("jinja2")
+    pytest.importorskip("folium")
     source = tmp_path / "multi.gpkg"
     gpd.GeoDataFrame(geometry=_PARCELS, crs="EPSG:32749").to_file(source, layer="parcels")
     gpd.GeoDataFrame(geometry=[Point(430_000, 9_120_000)], crs="EPSG:32749").to_file(

@@ -6,10 +6,13 @@ from pathlib import Path
 import geopandas  # type: ignore[import-untyped]
 import pyogrio  # type: ignore[import-untyped]
 import pytest
-from fastapi.testclient import TestClient
-from shapely.geometry import Polygon
 
-from geoqc.interfaces.api.app import app
+pytest.importorskip("fastapi")
+
+from fastapi.testclient import TestClient  # noqa: E402
+from shapely.geometry import Polygon  # noqa: E402
+
+from geoqc.interfaces.api.app import app  # noqa: E402
 
 CLIENT = TestClient(app)
 

@@ -1,9 +1,11 @@
 """Self-contained interactive maps for enterprise spatial reports."""
 
+from __future__ import annotations
+
 from collections.abc import Iterable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import folium
 import shapely
 from shapely.geometry.base import BaseGeometry
 
@@ -13,12 +15,24 @@ from geoqc.domain.models.enterprise_spatial import (
     SpatialDuplicateReport,
 )
 
+if TYPE_CHECKING:
+    import folium
+
+_REPORT_EXTRA_ERROR = (
+    'Interactive maps require the optional "report" extra. '
+    'Install it with: pip install "geoqc[report]"'
+)
+
 
 def _geojson(value: str) -> dict[str, object]:
     return shapely.geometry.mapping(shapely.from_wkt(value))
 
 
 def _map(values: Iterable[str]) -> folium.Map:
+    try:
+        import folium
+    except ModuleNotFoundError as exc:
+        raise ModuleNotFoundError(_REPORT_EXTRA_ERROR, name=exc.name) from exc
     geometries: list[BaseGeometry] = [shapely.from_wkt(value) for value in values]
     if not geometries:
         return folium.Map(location=[0, 0], zoom_start=2)
@@ -36,6 +50,8 @@ class EnterpriseSpatialMap:
 
     def duplicates(self, report: SpatialDuplicateReport, output: str | Path) -> Path:
         result = _map(value for pair in report.pairs for value in (pair.left_wkt, pair.right_wkt))
+        import folium
+
         for pair in report.pairs:
             tooltip = (
                 f"Pair {pair.left_index}/{pair.right_index}: {pair.similarity_percent:.2f}% similar"
@@ -64,6 +80,8 @@ class EnterpriseSpatialMap:
             if value is not None
         ]
         result = _map(values)
+        import folium
+
         colors = {
             "added": "#16a34a",
             "removed": "#dc2626",
@@ -90,6 +108,8 @@ class EnterpriseSpatialMap:
 
     def conflicts(self, report: SpatialConflictReport, output: str | Path) -> Path:
         result = _map(item.geometry_wkt for item in report.conflicts)
+        import folium
+
         for item in report.conflicts:
             color = "#991b1b" if item.severity_score >= 80 else "#f59e0b"
             folium.GeoJson(
@@ -106,6 +126,8 @@ class EnterpriseSpatialMap:
 
     @staticmethod
     def _save(result: folium.Map, output: str | Path) -> Path:
+        import folium
+
         path = Path(output)
         path.parent.mkdir(parents=True, exist_ok=True)
         folium.LayerControl(collapsed=False).add_to(result)
