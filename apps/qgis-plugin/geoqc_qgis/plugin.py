@@ -14,6 +14,7 @@ try:  # Qt6 moved QAction to QtGui.
 except ImportError:  # Qt5
     from qgis.PyQt.QtWidgets import QAction
 
+from .processing.provider import GeoQCProvider
 from .runtime.versions import ENGINE_SPEC, format_version
 from .tasks import EngineInstallTask, UpdateCheckTask
 
@@ -30,11 +31,28 @@ class GeoQCPlugin:
         self.actions: list[QAction] = []
         self.tasks: list[object] = []  # keep Python references alive while running
         self.update_widget: object | None = None
+        self.provider: GeoQCProvider | None = None
 
     # QGIS plugin interface -------------------------------------------------
 
+    def initProcessing(self) -> None:
+        self.provider = GeoQCProvider()
+        QgsApplication.processingRegistry().addProvider(self.provider)
+
     def initGui(self) -> None:
+        self.initProcessing()
         window = self.iface.mainWindow()
+        self._add_action(
+            "Check layer…",
+            lambda: self._open_algorithm("geoqc:check_layer"),
+            window,
+            toolbar=True,
+        )
+        self._add_action(
+            "Repair to new file…",
+            lambda: self._open_algorithm("geoqc:repair_to_new_file"),
+            window,
+        )
         self._add_action("Install or repair GeoQC engine", lambda: self.install_engine(), window)
         self._add_action("Check for GeoQC engine update", lambda: self.check_update_now(), window)
         if QgsSettings().value(SETTING_STARTUP_CHECK, True, type=bool):
@@ -45,6 +63,14 @@ class GeoQCPlugin:
             self.iface.removePluginMenu(MENU, action)
             self.iface.removeToolBarIcon(action)
         self.actions = []
+        if self.provider is not None:
+            QgsApplication.processingRegistry().removeProvider(self.provider)
+            self.provider = None
+
+    def _open_algorithm(self, algorithm_id: str) -> None:
+        import processing  # QGIS's Processing plugin, not this package
+
+        processing.execAlgorithmDialog(algorithm_id)
 
     # Actions ----------------------------------------------------------------
 
