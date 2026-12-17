@@ -16,7 +16,7 @@ from .process import ProcessResult, run_process
 from .versions import ENGINE_SPEC, Version, format_version, is_supported, version_from_cli
 
 MIN_PYTHON = (3, 12)
-INSTALL_TIMEOUT = 900.0
+INSTALL_TIMEOUT = 3600.0  # slow links; the user can cancel at any time
 QUICK_TIMEOUT = 60.0
 SPEC_ENV = "GEOQC_SPEC"
 
