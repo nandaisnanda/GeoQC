@@ -146,11 +146,23 @@ def install_engine(
     is_canceled: Callable[[], bool] = lambda: False,
     log: Log | None = None,
     base_python: Sequence[str] | None = None,
+    recreate: bool = False,
+    on_progress: Callable[[float], None] | None = None,
 ) -> EngineInfo:
-    """Create ``venv`` if needed, pip-install ``spec`` and verify the version."""
+    """Create ``venv`` if needed, pip-install ``spec`` and verify the version.
+
+    ``recreate`` rebuilds the venv from scratch. ``on_progress`` gets 0-100 at
+    stage boundaries (venv, install, verify); pip output is never parsed.
+    """
+
+    def stage(value: float) -> None:
+        if on_progress is not None:
+            on_progress(value)
+
     with _INSTALL_LOCK:
+        stage(5)
         python = venv_python(venv)
-        if not python.exists():
+        if recreate or not python.exists():
             command = list(base_python) if base_python else find_python(run)
             if log:
                 log(f"Creating venv at {venv} with {' '.join(command)}")
@@ -164,6 +176,7 @@ def install_engine(
             _check(result, "Creating the venv")
             if not python.exists():
                 raise EngineError(f"The venv has no Python at {python}.")
+        stage(25)
         target = spec or install_spec()
         if log:
             log(f"Installing {target}")
@@ -174,6 +187,7 @@ def install_engine(
             on_line=log,
         )
         _check(result, f"Installing {target}")
+        stage(90)
         info = read_engine(venv, run)
         if info is None:
             raise EngineError("GeoQC installed, but `geoqc --version` did not run.")
@@ -182,6 +196,7 @@ def install_engine(
                 f"Installed GeoQC {info.version_text} is outside {ENGINE_SPEC}. "
                 "Use 'Install or repair GeoQC engine' from the GeoQC menu."
             )
+        stage(100)
         return info
 
 

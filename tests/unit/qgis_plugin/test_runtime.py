@@ -222,6 +222,21 @@ def test_install_engine_creates_venv_installs_and_verifies(
     assert fake.calls[1][-1] == "geoqc>=0.2,<1"
 
 
+def test_install_engine_reports_stage_progress_and_recreates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(installer.SPEC_ENV, raising=False)
+    venv = installer.venv_dir(tmp_path)
+    fake = FakeRun(venv)
+    installer.install_engine(venv, run=fake, base_python=["py"])
+    steps: list[float] = []
+    installer.install_engine(
+        venv, run=fake, base_python=["py"], recreate=True, on_progress=steps.append
+    )
+    assert steps == [5, 25, 90, 100]
+    assert sum(1 for call in fake.calls if "venv" in call) == 2
+
+
 def test_install_engine_rejects_version_outside_pin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
