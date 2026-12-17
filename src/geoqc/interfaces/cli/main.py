@@ -39,6 +39,13 @@ from geoqc.application.parallel.scheduler import TaskScheduler
 from geoqc.application.services import BatchProcessor
 from geoqc.domain.models import DatasetAuditResult, RepairStatus
 from geoqc.domain.models.spatial_intelligence import RoadNetworkRepairConfig
+from geoqc.domain.models.topology_repair import (
+    RepairApprovalPolicy,
+    RepairApprovalStatus,
+    RepairOperationKind,
+    RepairOperationRecord,
+    risk_for_operation,
+)
 from geoqc.domain.rules import RuleCategory, Severity
 from geoqc.domain.rules.builtin import build_builtin_rule_registry
 from geoqc.infrastructure.gis.dataset_audit import _SUPPORTED_SUFFIXES
@@ -53,6 +60,11 @@ from geoqc.infrastructure.gis.profile_loading import (
     _generic_profile,
     list_builtin_presets,
     load_builtin_preset,
+)
+from geoqc.infrastructure.gis.repair_audit import (
+    assert_non_destructive_paths,
+    verify_repaired_dataset,
+    write_repair_manifest,
 )
 from geoqc.infrastructure.gis.road_dataset_repair import RoadDatasetRepairer
 from geoqc.infrastructure.reporting import BenchmarkFormat, write_benchmark_report
@@ -878,10 +890,31 @@ _REVIEW_ISSUES = (RepairIssueType.OVERLAP, RepairIssueType.GAP)
 _FIX_LOG_LAYER = "geoqc_fix_log"
 
 
+_ISSUE_TO_OPERATION_KIND: dict[RepairIssueType, RepairOperationKind] = {
+    RepairIssueType.DUPLICATE_VERTEX: RepairOperationKind.DUPLICATE_VERTEX_REMOVAL,
+    RepairIssueType.INVALID_RING: RepairOperationKind.RING_REPAIR,
+    RepairIssueType.SELF_INTERSECTION: RepairOperationKind.SELF_INTERSECTION_REPAIR,
+    RepairIssueType.SLIVER_POLYGON: RepairOperationKind.SLIVER_REMOVAL,
+    RepairIssueType.OVERLAP: RepairOperationKind.OVERLAP_REMOVAL,
+    RepairIssueType.GAP: RepairOperationKind.GAP_FILLING,
+}
+
+
+def _parse_approved_ids(raw: list[str] | None) -> frozenset[str]:
+    if not raw:
+        return frozenset()
+    items = (part.strip() for entry in raw for part in entry.split(","))
+    return frozenset(item for item in items if item)
+
+
 def _fix_layer(
-    source: Path, layer: str | None, layer_name: str
-) -> tuple[gpd.GeoDataFrame, int, int, list[dict[str, object]]]:
-    """Fix one layer; return the frame, fixed count, review count and log rows."""
+    source: Path,
+    layer: str | None,
+    layer_name: str,
+    policy: RepairApprovalPolicy | None = None,
+) -> tuple[gpd.GeoDataFrame, int, int, list[dict[str, object]], list[RepairOperationRecord]]:
+    """Fix one layer; return frame, fixed count, review count, log rows, and operation records."""
+    approval_policy = policy or RepairApprovalPolicy()
     frame = gpd.read_file(source, layer=layer)
     positions = [
         index
@@ -900,15 +933,57 @@ def _fix_layer(
 
     reasons: list[set[str]] = [set() for _ in geometries]
     actions: list[list[str]] = [[] for _ in geometries]
+    operations: list[RepairOperationRecord] = []
     for item in safe.report.results:
+        feature_idx = poly_positions[item.feature_index]
         if item.result.status is RepairStatus.FAILED:
             reasons[item.feature_index].add("repair_failed")
         for action in item.result.actions:
             actions[item.feature_index].append(str(action.issue_type.value))
+            kind = _ISSUE_TO_OPERATION_KIND[action.issue_type]
+            risk = risk_for_operation(kind)
+            op_id = f"{layer_name}:{feature_idx}:{kind.value}"
+            status = approval_policy.status_for(op_id, risk)
+            if status is RepairApprovalStatus.REFUSED:
+                status = RepairApprovalStatus.AUTO_APPROVED
+            operations.append(
+                RepairOperationRecord(
+                    operation_id=op_id,
+                    operation_kind=kind,
+                    feature_index=feature_idx,
+                    risk=risk,
+                    approval_status=status,
+                    applied=True,
+                    detail=action.detail,
+                )
+            )
     for item in preview.report.results:
+        feature_idx = poly_positions[item.feature_index]
         for action in item.result.actions:
             if action.issue_type in _REVIEW_ISSUES:
-                reasons[item.feature_index].add(str(action.issue_type.value))
+                kind = _ISSUE_TO_OPERATION_KIND[action.issue_type]
+                risk = risk_for_operation(kind)
+                op_id = f"{layer_name}:{feature_idx}:{kind.value}"
+                status = approval_policy.status_for(op_id, risk)
+                applied = status is not RepairApprovalStatus.REFUSED
+                if not applied:
+                    reasons[item.feature_index].add(str(action.issue_type.value))
+                else:
+                    safe_geometries[item.feature_index] = shapely.from_wkt(
+                        preview.after_wkt[item.feature_index]
+                    )
+                    actions[item.feature_index].append(str(action.issue_type.value))
+                operations.append(
+                    RepairOperationRecord(
+                        operation_id=op_id,
+                        operation_kind=kind,
+                        feature_index=feature_idx,
+                        risk=risk,
+                        approval_status=status,
+                        applied=applied,
+                        detail=action.detail,
+                    )
+                )
 
     output_geometries = list(frame.geometry)
     review_column: list[str | None] = [None] * len(frame)
@@ -949,6 +1024,18 @@ def _fix_layer(
         if line.is_valid and line.is_simple:
             continue
         review_column[index] = RepairIssueType.SELF_INTERSECTION.value
+        op_id = f"{layer_name}:{index}:{RepairOperationKind.SELF_INTERSECTION_REPAIR.value}"
+        operations.append(
+            RepairOperationRecord(
+                operation_id=op_id,
+                operation_kind=RepairOperationKind.SELF_INTERSECTION_REPAIR,
+                feature_index=index,
+                risk=risk_for_operation(RepairOperationKind.SELF_INTERSECTION_REPAIR),
+                approval_status=RepairApprovalStatus.REFUSED,
+                applied=False,
+                detail="Line self-intersection flagged for manual review.",
+            )
+        )
         log.append(
             {
                 "layer": layer_name,
@@ -965,7 +1052,12 @@ def _fix_layer(
     fixed = frame.set_geometry(gpd.GeoSeries(output_geometries, index=frame.index, crs=frame.crs))
     fixed["geoqc_review"] = review_column
     needs_review = sum(1 for value in review_column if value)
-    return fixed, safe.report.repaired_count, needs_review, log
+    repaired_count = sum(
+        1
+        for offset, index in enumerate(poly_positions)
+        if not geometries[offset].equals_exact(safe_geometries[offset], 0.0)
+    )
+    return fixed, repaired_count, needs_review, log, operations
 
 
 @app.command(
@@ -983,18 +1075,37 @@ def fix(
         bool,
         typer.Option("--overwrite", help="Replace an existing output GeoPackage."),
     ] = False,
+    approve: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--approve",
+            help="Explicitly approve operation IDs (required for HIGH_RISK operations).",
+        ),
+    ] = None,
+    approve_all_review: Annotated[
+        bool,
+        typer.Option(
+            "--approve-all-review",
+            help="Approve all REVIEW_REQUIRED operations (never unlocks HIGH_RISK).",
+        ),
+    ] = False,
 ) -> None:
     """Apply safe geometry fixes and flag overlaps, gaps and bad lines for review."""
     lines: list[str] = []
+    manifest_path: Path | None = None
     try:
         if output.suffix.lower() != ".gpkg":
             raise ValueError("Output must be a .gpkg file.")
-        if output.resolve() == source.resolve():
-            raise ValueError("Output path must differ from the input path.")
+        assert_non_destructive_paths(source, output)
         if output.exists() and not overwrite:
             raise FileExistsError(f"Output exists: {output}. Pass --overwrite to replace it.")
         if not source.exists():
             raise FileNotFoundError(f"Input not found: {source}")
+        approved_ids = _parse_approved_ids(approve)
+        policy = RepairApprovalPolicy(
+            approved_ids=approved_ids,
+            approve_all_review=approve_all_review,
+        )
         names: list[str | None] = [layer]
         if layer is None:
             spatial = [str(row[0]) for row in list_layers(source) if row[1] is not None]
@@ -1005,12 +1116,16 @@ def fix(
         output.parent.mkdir(parents=True, exist_ok=True)
         temporary = output.with_name(f".{output.stem}.{uuid4().hex}.gpkg")
         log: list[dict[str, object]] = []
+        all_operations: list[RepairOperationRecord] = []
         try:
             for name in names:
                 out_name = name or layer or source.stem
-                fixed, repaired, needs_review, rows = _fix_layer(source, name, out_name)
+                fixed, repaired, needs_review, rows, ops = _fix_layer(
+                    source, name, out_name, policy=policy
+                )
                 fixed.to_file(temporary, layer=out_name, driver="GPKG", mode="a")
                 log.extend(rows)
+                all_operations.extend(ops)
                 prefix = f"layer={out_name} " if multi else ""
                 lines.append(f"{prefix}Fixed {repaired}, needs review {needs_review}")
             columns = [
@@ -1035,6 +1150,20 @@ def fix(
         finally:
             if temporary.exists():
                 temporary.unlink()
+
+        _, manifest = verify_repaired_dataset(
+            source,
+            output,
+            layer=layer,
+            geoqc_version=__version__,
+            parameters={
+                "layer": layer,
+                "approve": sorted(approved_ids),
+                "approve_all_review": approve_all_review,
+            },
+            operations=all_operations,
+        )
+        manifest_path = write_repair_manifest(manifest, output)
     except (
         DataSourceError,
         FileExistsError,
@@ -1049,6 +1178,8 @@ def fix(
     for line in lines:
         typer.echo(line)
     typer.echo(f"Output: {output.resolve()}")
+    if manifest_path is not None:
+        typer.echo(f"Manifest: {manifest_path.resolve()}")
 
 
 def _write_json_report(path: Path, payload: dict[str, object], *, protected: set[Path]) -> None:

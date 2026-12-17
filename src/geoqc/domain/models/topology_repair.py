@@ -6,8 +6,14 @@ before/after WKT pair on every result is the audit trail that makes a repair
 reversible and reportable.
 """
 
-from dataclasses import dataclass
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from enum import StrEnum
+from hashlib import sha256
+from types import MappingProxyType
+
+from geoqc.domain.models.topology import RepairRisk
 
 
 class RepairMode(StrEnum):
@@ -26,6 +32,87 @@ class RepairIssueType(StrEnum):
     SLIVER_POLYGON = "sliver_polygon"
     OVERLAP = "overlap"
     GAP = "gap"
+
+
+class RepairOperationKind(StrEnum):
+    """Every classified repair operation supported by GeoQC."""
+
+    DUPLICATE_VERTEX_REMOVAL = "duplicate_vertex_removal"
+    ENDPOINT_SNAPPING = "endpoint_snapping"
+    RING_REPAIR = "ring_repair"
+    SELF_INTERSECTION_REPAIR = "self_intersection_repair"
+    LINE_SPLITTING = "line_splitting"
+    GAP_FILLING = "gap_filling"
+    OVERLAP_REMOVAL = "overlap_removal"
+    SLIVER_REMOVAL = "sliver_removal"
+    CRS_REASSIGNMENT = "crs_reassignment"
+    FEATURE_DELETION = "feature_deletion"
+
+
+REPAIR_OPERATION_RISK: Mapping[RepairOperationKind, RepairRisk] = MappingProxyType(
+    {
+        RepairOperationKind.DUPLICATE_VERTEX_REMOVAL: RepairRisk.SAFE,
+        RepairOperationKind.ENDPOINT_SNAPPING: RepairRisk.REVIEW_REQUIRED,
+        RepairOperationKind.RING_REPAIR: RepairRisk.REVIEW_REQUIRED,
+        RepairOperationKind.SELF_INTERSECTION_REPAIR: RepairRisk.REVIEW_REQUIRED,
+        RepairOperationKind.LINE_SPLITTING: RepairRisk.REVIEW_REQUIRED,
+        RepairOperationKind.GAP_FILLING: RepairRisk.HIGH_RISK,
+        RepairOperationKind.OVERLAP_REMOVAL: RepairRisk.HIGH_RISK,
+        RepairOperationKind.SLIVER_REMOVAL: RepairRisk.HIGH_RISK,
+        RepairOperationKind.CRS_REASSIGNMENT: RepairRisk.HIGH_RISK,
+        RepairOperationKind.FEATURE_DELETION: RepairRisk.HIGH_RISK,
+    }
+)
+
+REPAIR_ISSUE_RISK: Mapping[RepairIssueType, RepairRisk] = MappingProxyType(
+    {
+        RepairIssueType.DUPLICATE_VERTEX: RepairRisk.SAFE,
+        RepairIssueType.INVALID_RING: RepairRisk.REVIEW_REQUIRED,
+        RepairIssueType.SELF_INTERSECTION: RepairRisk.REVIEW_REQUIRED,
+        RepairIssueType.SLIVER_POLYGON: RepairRisk.HIGH_RISK,
+        RepairIssueType.OVERLAP: RepairRisk.HIGH_RISK,
+        RepairIssueType.GAP: RepairRisk.HIGH_RISK,
+    }
+)
+
+
+def risk_for_operation(kind: RepairOperationKind) -> RepairRisk:
+    """Return the declared ``RepairRisk`` for a repair operation kind."""
+    return REPAIR_OPERATION_RISK[kind]
+
+
+class RepairApprovalStatus(StrEnum):
+    """Approval decision recorded for one repair operation."""
+
+    AUTO_APPROVED = "auto_approved"
+    APPROVED = "approved"
+    REFUSED = "refused"
+
+
+@dataclass(frozen=True, slots=True)
+class RepairApprovalPolicy:
+    """Controls which non-SAFE repair operations are permitted to execute."""
+
+    approved_ids: frozenset[str] = field(default_factory=frozenset)
+    approve_all_review: bool = False
+
+    def status_for(self, operation_id: str, risk: RepairRisk) -> RepairApprovalStatus:
+        """Return whether ``operation_id`` with ``risk`` is auto-approved, approved, or refused."""
+        if risk is RepairRisk.SAFE:
+            return RepairApprovalStatus.AUTO_APPROVED
+        if risk in {RepairRisk.REVIEW_REQUIRED, RepairRisk.REVIEW}:
+            if self.approve_all_review or operation_id in self.approved_ids:
+                return RepairApprovalStatus.APPROVED
+            return RepairApprovalStatus.REFUSED
+        if risk in {RepairRisk.HIGH_RISK, RepairRisk.DANGEROUS}:
+            if operation_id in self.approved_ids:
+                return RepairApprovalStatus.APPROVED
+            return RepairApprovalStatus.REFUSED
+        return RepairApprovalStatus.REFUSED
+
+    def is_approved(self, operation_id: str, risk: RepairRisk) -> bool:
+        """Return ``True`` when the operation may execute under this policy."""
+        return self.status_for(operation_id, risk) is not RepairApprovalStatus.REFUSED
 
 
 class RepairStatus(StrEnum):
@@ -79,6 +166,11 @@ class RepairAction:
     issue_type: RepairIssueType
     strategy: str
     detail: str
+    risk: RepairRisk | None = None
+
+    def __post_init__(self) -> None:
+        if self.risk is None:
+            object.__setattr__(self, "risk", REPAIR_ISSUE_RISK[self.issue_type])
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,3 +313,127 @@ class CoverageRepairResult:
     before_wkt: tuple[str, ...]
     after_wkt: tuple[str, ...]
     report: RepairReport
+
+
+@dataclass(frozen=True, slots=True)
+class DatasetFingerprint:
+    """Content identity of an input dataset (file SHA-256 + feature count)."""
+
+    sha256: str
+    feature_count: int
+
+    def __post_init__(self) -> None:
+        if not self.sha256.strip():
+            raise ValueError("DatasetFingerprint sha256 must not be empty")
+        if self.feature_count < 0:
+            raise ValueError("DatasetFingerprint feature_count must be non-negative")
+
+    def to_dict(self) -> dict[str, object]:
+        return {"sha256": self.sha256, "feature_count": self.feature_count}
+
+
+@dataclass(frozen=True, slots=True)
+class RepairOperationRecord:
+    """Auditable record of one proposed or executed repair operation."""
+
+    operation_id: str
+    operation_kind: RepairOperationKind
+    feature_index: int | None
+    risk: RepairRisk
+    approval_status: RepairApprovalStatus
+    applied: bool
+    detail: str = ""
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "operation_id": self.operation_id,
+            "operation_kind": self.operation_kind.value,
+            "feature_index": self.feature_index,
+            "risk": self.risk.value,
+            "approval_status": self.approval_status.value,
+            "applied": self.applied,
+            "detail": self.detail,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class RuleVerificationDelta:
+    """Before/after finding count for one registered rule."""
+
+    rule_id: str
+    rule_version: str
+    before_count: int
+    after_count: int
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "rule_id": self.rule_id,
+            "rule_version": self.rule_version,
+            "before_count": self.before_count,
+            "after_count": self.after_count,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class RepairVerificationResult:
+    """Post-repair verification comparing rules before and after repair."""
+
+    passed: bool
+    per_rule: tuple[RuleVerificationDelta, ...]
+    newly_introduced: tuple[str, ...]
+    unchanged_feature_count: int
+    total_feature_count: int
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "passed": self.passed,
+            "per_rule": [item.to_dict() for item in self.per_rule],
+            "newly_introduced": list(self.newly_introduced),
+            "unchanged_feature_count": self.unchanged_feature_count,
+            "total_feature_count": self.total_feature_count,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class RepairRunManifest:
+    """Deterministic, timestamp-free audit manifest written beside repair outputs."""
+
+    geoqc_version: str
+    input_fingerprint: DatasetFingerprint
+    rules: tuple[tuple[str, str], ...]
+    parameters: Mapping[str, object]
+    operations: tuple[RepairOperationRecord, ...]
+    verification: RepairVerificationResult
+    succeeded: bool
+    schema_version: str = "1.0"
+
+    def __post_init__(self) -> None:
+        if self.succeeded and not self.verification.passed:
+            raise ValueError("A repair run cannot be marked succeeded when verification failed")
+        object.__setattr__(self, "parameters", MappingProxyType(dict(self.parameters)))
+
+    def to_dict(self) -> dict[str, object]:
+        payload: dict[str, object] = {
+            "schema_version": self.schema_version,
+            "geoqc_version": self.geoqc_version,
+            "input_fingerprint": self.input_fingerprint.to_dict(),
+            "rules": [
+                {"rule_id": rule_id, "version": version} for rule_id, version in sorted(self.rules)
+            ],
+            "parameters": dict(sorted(self.parameters.items())),
+            "operations": [item.to_dict() for item in self.operations],
+            "verification": self.verification.to_dict(),
+            "succeeded": self.succeeded,
+        }
+        payload["manifest_sha256"] = self._hash_payload(payload)
+        return payload
+
+    @staticmethod
+    def _hash_payload(payload: Mapping[str, object]) -> str:
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return sha256(canonical).hexdigest()
+
+    def content_hash(self) -> str:
+        """Return the deterministic SHA-256 hash of the manifest payload."""
+        data = self.to_dict()
+        return str(data["manifest_sha256"])
