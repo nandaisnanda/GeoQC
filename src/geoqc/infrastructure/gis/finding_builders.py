@@ -488,6 +488,18 @@ def _safe_intersects(left: BaseGeometry, right: BaseGeometry) -> bool:
         return False
 
 
+def _safe_covers(container: BaseGeometry, geometry: BaseGeometry) -> bool:
+    """Containment test that treats a GEOS failure on degenerate input as not covered.
+
+    The caller then reports the feature, so a GEOS failure surfaces for review
+    instead of passing the rule silently.
+    """
+    try:
+        return bool(container.covers(geometry))
+    except shapely.errors.GEOSException:
+        return False
+
+
 def _cross_layer_issues(
     source: Sequence[BaseGeometry], reference: Sequence[BaseGeometry], rule: TopologyRule
 ) -> list[DatasetIssue]:
@@ -508,7 +520,7 @@ def _cross_layer_issues(
         )
         if rule.rule_type is TopologyRuleType.MUST_BE_INSIDE:
             valid = any(
-                buffered.covers(geometry)
+                _safe_covers(buffered, geometry)
                 for item in candidates
                 if (buffered := _safe_buffer(reference[item], rule.tolerance)) is not None
             )
