@@ -110,6 +110,20 @@ def test_clean_env_strips_qgis_python_and_gdal_vars() -> None:
     assert env["PYTHONUTF8"] == "1"
 
 
+def test_clean_env_sets_pip_retry_defaults() -> None:
+    env = process.clean_env({})
+    assert env["PIP_RESUME_RETRIES"] == "20"
+    assert env["PIP_RETRIES"] == "10"
+    assert env["PIP_DEFAULT_TIMEOUT"] == "60"
+
+
+def test_clean_env_keeps_user_pip_settings() -> None:
+    env = process.clean_env({"PIP_DEFAULT_TIMEOUT": "5", "PIP_RETRIES": "2"})
+    assert env["PIP_DEFAULT_TIMEOUT"] == "5" and env["PIP_RETRIES"] == "2"
+    env = process.clean_env({"PIP_TIMEOUT": "7"})
+    assert env["PIP_TIMEOUT"] == "7" and "PIP_DEFAULT_TIMEOUT" not in env
+
+
 def test_run_process_streams_lines() -> None:
     lines: list[str] = []
     result = process.run_process(

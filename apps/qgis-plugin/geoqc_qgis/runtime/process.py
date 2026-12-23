@@ -56,6 +56,14 @@ def clean_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
+    # Slow links: retry and wait longer per read. PIP_RESUME_RETRIES resumes
+    # broken wheel downloads only when the venv's pip is 25.1+; older pip
+    # ignores it, where an unknown CLI flag would fail the install. Values the
+    # user set win. PIP_TIMEOUT and PIP_DEFAULT_TIMEOUT set the same option.
+    env.setdefault("PIP_RESUME_RETRIES", "20")
+    env.setdefault("PIP_RETRIES", "10")
+    if "PIP_TIMEOUT" not in env:
+        env.setdefault("PIP_DEFAULT_TIMEOUT", "60")
     return env
 
 
