@@ -396,6 +396,17 @@ def test_geometry_audit_never_crashes(
     source=layer("source", UNVALIDATABLE_POLYGON, "POLYGON ((0 0, 2 0, 2 2, 0 2, 0 0))"),
     reference=layer("reference", UNVALIDATABLE_POLYGON),
 ).via("regression")
+# must_be_inside: covers() raised on a collection of collapsed polygons.
+@example(
+    settings=RuleSettings(tolerance=1.0),
+    source=layer(
+        "source",
+        "POINT (0 0)",
+        "GEOMETRYCOLLECTION (POLYGON ((0 0, 0 0, 0 1, 0 1, 0 0)),"
+        " MULTIPOLYGON (((0 0, 0 0, 0 1, 0 1, 0 0))))",
+    ),
+    reference=layer("reference", "POINT (0 0)"),
+).via("regression")
 def test_topology_rule_never_crashes(
     rule_type: TopologyRuleType,
     settings: RuleSettings,

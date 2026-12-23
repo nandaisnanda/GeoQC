@@ -1,0 +1,30 @@
+[general]
+name=GeoQC
+qgisMinimumVersion=3.44
+qgisMaximumVersion=4.99
+description=Find and repair errors in vector GIS data: invalid geometry, overlaps, gaps, duplicates and CRS problems. Results load as issue layers.
+version=0.1.0
+author=Ananda Gunawan
+email=set-at-build@invalid
+about=GeoQC checks a vector layer for geometry, topology, duplicate and CRS errors and loads the findings into your project as issue layers. "Repair to new file" writes a repaired copy and never edits your source layer. The plugin approves no risky repairs: overlaps and gaps are only flagged for review.
+
+    On first run the plugin installs the geoqc package from PyPI (https://pypi.org/project/geoqc/) into a private Python venv inside your QGIS profile. It never installs anything into the Python that QGIS uses. This first run needs internet access and Python 3.12 or newer installed outside QGIS (python.org or your package manager).
+
+    Engine version: the plugin requires geoqc >=0.2.0,<1.0 (minimum 0.2.0). At startup it checks PyPI in the background and offers an Update button when a newer compatible engine exists. It never upgrades by itself.
+
+    Presets cover Indonesian datasets (bidang tanah, kawasan hutan, batas administrasi, jalan) and general parcel, road, boundary and survey point data.
+tracker=https://github.com/nandaisnanda/GeoQC/issues
+repository=https://github.com/nandaisnanda/GeoQC
+homepage=https://github.com/nandaisnanda/GeoQC
+tags=quality control,validation,topology,geometry,repair,vector,processing,indonesia,qa
+category=Vector
+icon=icon.png
+experimental=True
+deprecated=False
+hasProcessingProvider=yes
+server=False
+changelog=
+    0.1.0 (2026-12-17)
+    - First release. Processing provider "GeoQC" with "Check layer" (auto-detects a preset) and "Repair to new file" (engine default fixes only, plan from the repair manifest).
+    - Installs the geoqc engine (>=0.2.0,<1.0) into a private venv on first use, in a background task you can cancel.
+    - Background check for compatible engine updates at startup, with an Update button.

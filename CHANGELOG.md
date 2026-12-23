@@ -6,6 +6,17 @@ All notable changes to GeoQC are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- QGIS plugin 0.1.0 in `apps/qgis-plugin/geoqc_qgis` (experimental, QGIS 3.44
+  to 4.x). A "GeoQC" Processing provider offers "Check layer" and "Repair to
+  new file". On first use the plugin installs `geoqc>=0.2,<1` into a private
+  venv in a background task. That first run needs internet access and
+  Python 3.12 or newer installed outside QGIS. At startup it checks PyPI and
+  offers an Update button for a newer compatible engine.
+- `tools/qgis_release/build_zip.py` and `validate_zip.py` build and check the
+  plugin zip. See `docs/qgis-release.md`.
+
 ## [0.2.0] - 2026-12-17
 
 ### Highlights
